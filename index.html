@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MBG School Run - AI Edition</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #222;
+            font-family: 'Press+Start+2P', cursive;
+            overflow: hidden;
+            color: white;
+        }
+
+        #game-container {
+            position: relative;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            border: 4px solid #fff;
+        }
+
+        canvas {
+            display: block;
+            background-color: #444;
+            image-rendering: pixelated;
+        }
+
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            pointer-events: none;
+            width: 100%;
+        }
+
+        .message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 20px;
+            text-align: center;
+            border: 4px solid #fff;
+            display: none;
+            width: 80%;
+            max-width: 320px;
+            z-index: 10;
+        }
+
+        .ai-message {
+            font-size: 8px;
+            color: #00ff00;
+            margin: 10px 0;
+            line-height: 1.4;
+            border-top: 1px solid #444;
+            padding-top: 10px;
+        }
+
+        button {
+            font-family: 'Press+Start+2P', cursive;
+            padding: 10px 20px;
+            margin-top: 10px;
+            background: #fff;
+            border: none;
+            cursor: pointer;
+            font-size: 10px;
+            width: 100%;
+        }
+
+        button:hover {
+            background: #ccc;
+        }
+
+        .ai-btn {
+            background: #8e44ad;
+            color: white;
+        }
+
+        .ai-btn:hover {
+            background: #9b59b6;
+        }
+
+        #loading-ai {
+            display: none;
+            font-size: 10px;
+            color: #ffff00;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+    <div id="ui">
+        <div id="distance">JARAK: 1000m</div>
+    </div>
+    
+    <div id="start-screen" class="message-box" style="display: block;">
+        <h1>MBG SCHOOL RUN</h1>
+        <p style="font-size: 10px; color: #ffff00;">DIFFICULTY: HARD</p>
+        <div id="ai-intro-msg" class="ai-message">Menunggu pesan dari sekolah...</div>
+        <button onclick="startGame()">MULAI GAME</button>
+        <button class="ai-btn" onclick="getAIMotivation()">✨ SEMANGAT AI ✨</button>
+    </div>
+
+    <div id="game-over" class="message-box">
+        <h1 style="color: #ff0000;">CRASH!</h1>
+        <div id="loading-ai">AI Sedang Menganalisa...</div>
+        <div id="ai-crash-report" class="ai-message"></div>
+        <button onclick="startGame()">COBA LAGI</button>
+        <button class="ai-btn" onclick="getAIAdvice()">✨ SARAN DRIVER AI ✨</button>
+    </div>
+
+    <div id="win-screen" class="message-box">
+        <h1 style="color: #00ff00;">SAMPAI!</h1>
+        <p>MURID-MURID SENANG!</p>
+        <div id="ai-win-msg" class="ai-message"></div>
+        <button onclick="startGame()">MAIN LAGI</button>
+    </div>
+</div>
+
+<script>
+    const apiKey = ""; // API Key disediakan oleh environment
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    canvas.width = 400;
+    canvas.height = 600;
+
+    let gameActive = false;
+    let distanceToFinish = 1000;
+    let speed = 7;
+    let obstacles = [];
+    let frameCount = 0;
+    let roadOffset = 0;
+    let lastCrashDistance = 0;
+
+    const player = {
+        x: 180,
+        y: 480,
+        width: 40,
+        height: 70,
+        targetX: 180,
+    };
+
+    // --- Gemini API Logic ---
+    async function callGemini(prompt) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+        
+        const payload = {
+            contents: [{ parts: [{ text: prompt }] }],
+            systemInstruction: { 
+                parts: [{ text: "Anda adalah asisten instruktur mengemudi pixel art yang lucu dan pemberi motivasi sekolah. Gunakan bahasa Indonesia yang santai tapi tetap bersemangat." }] 
+            }
+        };
+
+        for (let i = 0; i < 5; i++) {
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const result = await response.json();
+                return result.candidates?.[0]?.content?.parts?.[0]?.text || "Gagal mendapatkan respon AI.";
+            } catch (error) {
+                const delay = Math.pow(2, i) * 1000;
+                await new Promise(resolve => setTimeout(resolve, delay));
+            }
+        }
+        return "Koneksi AI terputus. Tetap semangat!";
+    }
+
+    async function getAIMotivation() {
+        const btn = document.querySelector('.ai-btn');
+        btn.disabled = true;
+        const msgBox = document.getElementById('ai-intro-msg');
+        msgBox.innerText = "Menghubungi guru sekolah...";
+        
+        const prompt = "Berikan satu kalimat motivasi pendek (max 15 kata) untuk pemain yang akan mulai mengemudikan mobil MBG ke sekolah melewati jalan yang sangat sulit.";
+        const response = await callGemini(prompt);
+        msgBox.innerText = response;
+        btn.disabled = false;
+    }
+
+    async function getAIAdvice() {
+        document.getElementById('loading-ai').style.display = 'block';
+        const msgBox = document.getElementById('ai-crash-report');
+        msgBox.innerText = "";
+        
+        const prompt = `Pemain menabrak rintangan saat jarak sisa ke sekolah adalah ${Math.floor(lastCrashDistance)} meter. Berikan saran lucu dan taktik mengemudi singkat agar tidak menabrak lagi. Max 20 kata.`;
+        const response = await callGemini(prompt);
+        
+        document.getElementById('loading-ai').style.display = 'none';
+        msgBox.innerText = response;
+    }
+
+    // --- Game Logic ---
+    window.addEventListener('keydown', (e) => {
+        if (!gameActive) return;
+        if (e.key === 'ArrowLeft') player.targetX -= 80;
+        if (e.key === 'ArrowRight') player.targetX += 80;
+        if (player.targetX < 40) player.targetX = 40;
+        if (player.targetX > 320) player.targetX = 320;
+    });
+
+    canvas.addEventListener('touchstart', (e) => {
+        if (!gameActive) return;
+        const touchX = e.touches[0].clientX - canvas.getBoundingClientRect().left;
+        if (touchX < canvas.width / 2) player.targetX -= 80;
+        else player.targetX += 80;
+        if (player.targetX < 40) player.targetX = 40;
+        if (player.targetX > 320) player.targetX = 320;
+    });
+
+    function drawPixelCar(x, y, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x + 5, y + 10, 30, 50);
+        ctx.fillRect(x + 2, y + 20, 36, 30);
+        ctx.fillStyle = '#88ccff';
+        ctx.fillRect(x + 8, y + 15, 24, 10);
+        ctx.fillRect(x + 8, y + 45, 24, 5);
+        ctx.fillStyle = '#111';
+        ctx.fillRect(x, y + 12, 6, 12);
+        ctx.fillRect(x + 34, y + 12, 6, 12);
+        ctx.fillRect(x, y + 46, 6, 12);
+        ctx.fillRect(x + 34, y + 46, 6, 12);
+        ctx.fillStyle = '#ffd700';
+        ctx.fillRect(x + 15, y + 25, 10, 15);
+    }
+
+    function drawObstacle(obs) {
+        ctx.fillStyle = '#777';
+        ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+        ctx.fillStyle = '#ff3300';
+        ctx.fillRect(obs.x + 5, obs.y + 5, obs.width - 10, obs.height - 10);
+    }
+
+    function drawSchool() {
+        if (distanceToFinish > 50) return;
+        const schoolY = 100 - (distanceToFinish * 10);
+        ctx.fillStyle = '#cc8888';
+        ctx.fillRect(50, schoolY, 300, 150);
+        ctx.fillStyle = '#aa6666';
+        ctx.fillRect(50, schoolY + 130, 300, 20);
+        ctx.fillStyle = '#88ccff';
+        for(let i = 0; i < 4; i++) {
+            ctx.fillRect(70 + (i * 70), schoolY + 30, 40, 40);
+        }
+        ctx.fillStyle = '#664422';
+        ctx.fillRect(170, schoolY + 90, 60, 60);
+        const bounce = Math.sin(Date.now() / 100) * 5;
+        drawStudent(100, schoolY + 150 + bounce, '#ff9999');
+        drawStudent(200, schoolY + 160 + bounce, '#99ff99');
+        drawStudent(300, schoolY + 150 + bounce, '#9999ff');
+    }
+
+    function drawStudent(x, y, color) {
+        ctx.fillStyle = '#ffdbac';
+        ctx.fillRect(x, y, 15, 15);
+        ctx.fillStyle = color;
+        ctx.fillRect(x - 5, y + 15, 25, 20);
+        ctx.fillStyle = '#333';
+        ctx.fillRect(x, y - 5, 15, 5);
+        ctx.fillRect(x + 3, y + 5, 2, 2);
+        ctx.fillRect(x + 10, y + 5, 2, 2);
+        ctx.fillRect(x + 4, y + 10, 7, 2);
+    }
+
+    function spawnObstacle() {
+        if (distanceToFinish < 100) return;
+        const lanes = [40, 120, 200, 280];
+        const count = Math.random() > 0.4 ? 2 : 1;
+        let usedLanes = [];
+        for(let i = 0; i < count; i++) {
+            let laneIndex = Math.floor(Math.random() * lanes.length);
+            if (!usedLanes.includes(laneIndex)) {
+                obstacles.push({
+                    x: lanes[laneIndex] + 5,
+                    y: -100,
+                    width: 70,
+                    height: 40
+                });
+                usedLanes.push(laneIndex);
+            }
+        }
+    }
+
+    function update() {
+        if (!gameActive) return;
+        roadOffset += speed;
+        if (roadOffset > 40) roadOffset = 0;
+        player.x += (player.targetX - player.x) * 0.2;
+
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+            obstacles[i].y += speed;
+            if (
+                player.x < obstacles[i].x + obstacles[i].width &&
+                player.x + player.width > obstacles[i].x &&
+                player.y < obstacles[i].y + obstacles[i].height &&
+                player.y + player.height > obstacles[i].y
+            ) {
+                lastCrashDistance = distanceToFinish;
+                endGame(false);
+            }
+            if (obstacles[i].y > canvas.height) obstacles.splice(i, 1);
+        }
+
+        frameCount++;
+        if (frameCount % 40 === 0) spawnObstacle();
+        distanceToFinish -= 0.5;
+        speed += 0.001;
+        
+        document.getElementById('distance').innerText = `JARAK: ${Math.max(0, Math.floor(distanceToFinish))}m`;
+        if (distanceToFinish <= 0) endGame(true);
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#333';
+        ctx.fillRect(40, 0, 320, canvas.height);
+        ctx.fillStyle = '#2d5a27';
+        ctx.fillRect(0, 0, 40, canvas.height);
+        ctx.fillRect(360, 0, 40, canvas.height);
+        ctx.strokeStyle = '#fff';
+        ctx.setLineDash([20, 20]);
+        ctx.lineDashOffset = -roadOffset;
+        ctx.lineWidth = 2;
+        for(let i = 1; i < 4; i++) {
+            ctx.beginPath();
+            ctx.moveTo(40 + (i * 80), 0);
+            ctx.lineTo(40 + (i * 80), canvas.height);
+            ctx.stroke();
+        }
+
+        drawSchool();
+        obstacles.forEach(drawObstacle);
+        drawPixelCar(player.x, player.y, '#e63946');
+        
+        requestAnimationFrame(() => {
+            update();
+            draw();
+        });
+    }
+
+    function startGame() {
+        gameActive = true;
+        distanceToFinish = 1000;
+        speed = 7;
+        obstacles = [];
+        frameCount = 0;
+        player.x = 180;
+        player.targetX = 180;
+        document.getElementById('ai-crash-report').innerText = "";
+        document.querySelectorAll('.message-box').forEach(el => el.style.display = 'none');
+    }
+
+    async function endGame(win) {
+        gameActive = false;
+        if (win) {
+            document.getElementById('win-screen').style.display = 'block';
+            const msg = await callGemini("Pemain berhasil sampai ke sekolah! Berikan ucapan selamat singkat dari murid-murid pixel.");
+            document.getElementById('ai-win-msg').innerText = msg;
+        } else {
+            document.getElementById('game-over').style.display = 'block';
+        }
+    }
+
+    draw();
+</script>
+
+</body>
+</html>       async function getEpicNarration() {
+            aiText.innerHTML = "Menyusun sejarah<span class='loading-dots'></span>";
+            const res = await callGemini(`Saya mati dengan skor ${score}. Ceritakan detik-detik kematian uler ini dengan gaya bahasa drama kolosal atau berita heboh. Maks 30 kata.`, "Kamu adalah narator dramatis.");
+            if (res) aiText.innerText = res;
+        }
+
+        async function startLiveCommentary() {
+            if (!isRunning) return;
+            const res = await callGemini(`Skor: ${score}. Berikan 1 ejekan/semangat super singkat (3 kata).`, "Kamu adalah komentator uler.");
+            if (res) liveAiComment.innerText = res.replace(/"/g, '');
+            if (isRunning) setTimeout(startLiveCommentary, 15000);
+        }
+
+        async function getAIRank() {
+            const res = await callGemini(`Skor ${score}. Berikan gelar lucu (2 kata).`, "Pemberi gelar.");
+            if (res) aiRank.innerText = `GELAR: ${res.replace(/"/g, '')}`;
+        }
+
+        async function changeMoodWithAI() {
+            const mood = document.getElementById('mood-input').value || "Retro";
+            const res = await callGemini(`Mood: ${mood}. Berikan JSON: {"bg": "#hex", "fg": "#hex"}.`, "Hasilkan warna LCD kontras.", true);
+            if (res) {
+                const colors = JSON.parse(res);
+                document.documentElement.style.setProperty('--nokia-green', colors.bg);
+                document.documentElement.style.setProperty('--nokia-dark', colors.fg);
+            }
+        }
+    </script>
+</body>
+</html>
